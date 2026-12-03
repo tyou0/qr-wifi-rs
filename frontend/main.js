@@ -59,10 +59,11 @@ const MAX_CONSOLE_CHARS = 100_000;
 
 function setStatus(message, kind = "idle") {
   status.textContent = message;
+  status.title = message; // the pill truncates long messages
   status.dataset.kind = kind;
 }
 function print(text) {
-  const placeholder = "Generated status/logs will appear here.";
+  const placeholder = "Status and scan details will appear here.";
   if (output.textContent === placeholder) output.textContent = "";
   // textContent keeps QR-controlled SSIDs/passwords inert while preserving a
   // scrollable chronological record for studying decode and connection stages.
@@ -98,14 +99,17 @@ window.addEventListener("keydown", (event) => {
 });
 
 $("#clear-output").addEventListener("click", () => {
-  output.textContent = "Generated status/logs will appear here.";
+  output.textContent = "Status and scan details will appear here.";
   outputViewport.scrollTop = 0;
 });
+function setConsoleOpen(open) {
+  consoleSection.classList.toggle("collapsed", !open);
+  toggleConsole.setAttribute("aria-expanded", String(open));
+  toggleConsole.textContent = open ? "Hide" : "Show";
+  if (open) outputViewport.scrollTop = outputViewport.scrollHeight;
+}
 toggleConsole.addEventListener("click", () => {
-  const collapsed = consoleSection.classList.toggle("collapsed");
-  toggleConsole.setAttribute("aria-expanded", String(!collapsed));
-  toggleConsole.textContent = collapsed ? "Show" : "Hide";
-  if (!collapsed) outputViewport.scrollTop = outputViewport.scrollHeight;
+  setConsoleOpen(consoleSection.classList.toggle("collapsed") === false);
 });
 
 // Tabs
@@ -136,6 +140,36 @@ function fuzzyMatch(text, query) {
   }
   return idx === query.length;
 }
+const SECURITY_LABELS = { nopass: "Open" };
+function networkRow(network) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "network-card";
+  const name = document.createElement("span");
+  name.className = "net-name";
+  name.textContent = network.ssid;
+  const meta = document.createElement("span");
+  meta.className = "net-meta";
+  if (network.active) {
+    const badge = document.createElement("span");
+    badge.className = "net-badge";
+    badge.textContent = "Connected";
+    meta.append(badge);
+  }
+  const security = document.createElement("span");
+  security.textContent = SECURITY_LABELS[network.security] ?? network.security;
+  meta.append(security);
+  if (typeof network.signal === "number") {
+    const bars = document.createElement("span");
+    bars.className = "signal";
+    bars.title = `Signal ${network.signal}%`;
+    bars.dataset.level = String(Math.min(4, Math.max(1, Math.ceil(network.signal / 25))));
+    for (let i = 0; i < 4; i += 1) bars.append(document.createElement("i"));
+    meta.append(bars);
+  }
+  button.append(name, meta);
+  return button;
+}
 function renderNetworks(networks) {
   networkList.innerHTML = "";
   if (networks.length === 0) {
@@ -143,10 +177,7 @@ function renderNetworks(networks) {
     return;
   }
   for (const network of networks) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "network-card";
-    button.textContent = network.active ? `* ${network.ssid}` : network.ssid;
+    const button = networkRow(network);
     button.addEventListener("click", async () => {
       setStatus(`Building QR for ${network.ssid}...`, "loading");
       try {
@@ -469,6 +500,7 @@ function handleError(error, inList = false) {
   const message = typeof error === "string" ? error : error?.message ?? String(error);
   print(message);
   setStatus(message, "error");
+  setConsoleOpen(true); // errors carry fix-it guidance the status pill truncates
   if (inList) networkList.textContent = message;
 }
 

@@ -13,11 +13,13 @@ const [html, js, css, rust, consoleModule] = await Promise.all([
   readFile(new URL("frontend/console.mjs", root), "utf8"),
 ]);
 
-assert.match(html, /id="toggle-console"[^>]*aria-expanded="true"[^>]*aria-controls="console-viewport"/);
+assert.match(html, /id="toggle-console"[^>]*aria-expanded="false"[^>]*aria-controls="console-viewport"/);
+assert.match(html, /id="console-section" class="output-section collapsed"/, "the log starts collapsed to keep the window compact");
 assert.match(html, /id="console-viewport"[^>]*class="output-viewport"/);
 assert.match(js, /appendConsoleText\(output\.textContent, text, MAX_CONSOLE_CHARS\)/);
 assert.match(js, /outputViewport\.scrollTop\s*=\s*outputViewport\.scrollHeight/);
 assert.match(js, /consoleSection\.classList\.toggle\("collapsed"/);
+assert.match(js, /setStatus\(message, "error"\);\s*setConsoleOpen\(true\)/, "errors open the log so long guidance stays readable");
 assert.match(consoleModule, /Raw payload:/);
 assert.match(consoleModule, /Password:/);
 assert.match(js, /formatScannedQr\(decoded\)/);

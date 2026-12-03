@@ -162,7 +162,8 @@ fn main() {
             app.add_capability(capability)?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.clone()))
                 .title("QR Wi-Fi RS")
-                .inner_size(480.0, 720.0)
+                .inner_size(400.0, 600.0)
+                .min_inner_size(340.0, 480.0)
                 .resizable(true)
                 .build()?;
             media_capture::configure(&window, url.origin().ascii_serialization().as_str())?;

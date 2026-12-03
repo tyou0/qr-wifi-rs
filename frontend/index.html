@@ -9,10 +9,7 @@
   <body>
     <main class="app-container">
       <header class="header">
-        <div class="brand">
-          <span class="eyebrow">Tauri · Rust</span>
-          <h1>QR Wi-Fi RS</h1>
-        </div>
+        <h1>QR Wi-Fi RS</h1>
         <div id="status" class="status-badge" data-kind="idle">Ready</div>
       </header>
 
@@ -27,10 +24,10 @@
           <button id="share-current" class="primary-btn">Share current Wi-Fi</button>
           <div class="list-section">
             <div class="section-header">
-              <h2>OS Wi-Fi Networks</h2>
-              <button id="refresh-networks" class="icon-btn" title="Refresh list">↻</button>
+              <h2>Nearby networks</h2>
+              <button id="refresh-networks" class="icon-btn" title="Refresh list" aria-label="Refresh list">↻</button>
             </div>
-            <input id="network-search" class="search-input" placeholder="Type to search networks..." />
+            <input id="network-search" class="search-input" type="search" placeholder="Search" />
             <div id="network-list" class="network-list scrollable">Loading networks...</div>
           </div>
         </section>
@@ -65,7 +62,7 @@
 
         <section id="tab-connect" class="tab-pane">
           <div class="connect-main">
-            <p class="description">Scan a Wi-Fi QR code with your camera to connect instantly.</p>
+            <p class="description">Scan a Wi-Fi QR code with your camera to join the network.</p>
             <div id="permission-panel" class="permission-panel hidden" role="status">
               <p class="permission-title">Grant these permissions to scan and connect:</p>
               <ul id="permission-list" class="permission-list"></ul>
@@ -80,23 +77,23 @@
         </section>
       </div>
 
-      <section id="console-section" class="output-section">
+      <section id="console-section" class="output-section collapsed">
         <div class="section-header">
-          <h2>Console</h2>
+          <h2>Activity log</h2>
           <div class="console-actions">
             <button id="clear-output" class="text-btn">Clear</button>
             <button
               id="toggle-console"
               class="text-btn"
-              aria-expanded="true"
+              aria-expanded="false"
               aria-controls="console-viewport"
             >
-              Hide
+              Show
             </button>
           </div>
         </div>
         <div id="console-viewport" class="output-viewport">
-          <pre id="output">Generated status/logs will appear here.</pre>
+          <pre id="output">Status and scan details will appear here.</pre>
         </div>
       </section>
     </main>
@@ -107,7 +104,7 @@
       <div class="modal-content">
         <header class="modal-header">
           <h2>Wi-Fi QR Code</h2>
-          <button id="close-modal" class="close-btn" title="Close">&times;</button>
+          <button id="close-modal" class="close-btn" title="Close" aria-label="Close">&times;</button>
         </header>
         <div class="modal-body">
           <img id="qr-image" alt="Wi-Fi QR code" />
