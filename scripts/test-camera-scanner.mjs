@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createContext, runInContext } from "node:vm";
+import { describePermission, missingPermissions } from "../frontend/permissions.mjs";
 import {
   cameraCaptureDimensions,
   cameraErrorMessage,
@@ -169,6 +170,22 @@ if (process.env.QR_WIFI_MACOS_APP) {
     assert.ok(description.trim(), `The macOS bundle must include ${key}`);
   }
 }
+// Scanning must check camera and Location Services before opening the camera,
+// and offer a way to grant each missing permission.
+assert.deepEqual(
+  missingPermissions([
+    { kind: "camera", state: "granted" },
+    { kind: "location", state: "denied" },
+  ]),
+  [{ kind: "location", state: "denied" }],
+);
+assert.deepEqual(missingPermissions([]), [], "platforms without OS permissions scan directly");
+assert.equal(describePermission({ kind: "camera", state: "prompt" }).canPrompt, true);
+assert.equal(describePermission({ kind: "location", state: "denied" }).canPrompt, false);
+assert.match(describePermission({ kind: "location", state: "off" }).detail, /off for this Mac/);
+for (const command of ["permission_status", "request_permission", "open_permission_settings"]) {
+  assert.match(rustMain, new RegExp(`\\b${command},`), `main.rs must register ${command}`);
+}
 assert.match(rustMain, /TcpListener::bind\(\("127\.0\.0\.1", 0\)\)/);
 assert.match(rustMain, /WebviewUrl::External\(url\.clone\(\)\)/);
 
@@ -188,7 +205,8 @@ for (const command of ["decode_qr", "connect_network"]) {
 const elements = new Map();
 function element(selector) {
   if (!elements.has(selector)) {
-    const classes = new Set(selector === "#scanner-container" ? ["hidden"] : []);
+    const initial = { "#scanner-container": ["hidden"], "#permission-panel": ["hidden"], "#tab-connect": ["active"] };
+    const classes = new Set(initial[selector] ?? []);
     elements.set(selector, {
       textContent: "",
       value: "",
@@ -199,6 +217,8 @@ function element(selector) {
         contains: (name) => classes.has(name),
       },
       addEventListener() {},
+      append() {},
+      replaceChildren() {},
       getContext: () => ({}),
     });
   }
@@ -212,6 +232,9 @@ element("#scan-video").play = () => {
     ? Promise.resolve()
     : Promise.reject(new Error("Hidden video cannot start playback in WebKitGTK"));
 };
+let cameraRequests = 0;
+let permissionPolls = 0;
+let permissions = [{ kind: "camera", state: "granted" }, { kind: "location", state: "denied" }];
 const startupStream = { getTracks: () => [{ stop: () => { stoppedTracks += 1; } }] };
 const context = createContext({
   cameraCaptureDimensions,
@@ -222,6 +245,8 @@ const context = createContext({
   ScanSession,
   appendConsoleText,
   formatScannedQr,
+  describePermission,
+  missingPermissions,
   document: {
     querySelector: element,
     querySelectorAll: () => [],
@@ -229,10 +254,11 @@ const context = createContext({
   },
   navigator: {
     userAgent: "Linux",
-    mediaDevices: { getUserMedia: async () => startupStream },
+    mediaDevices: { getUserMedia: async () => { cameraRequests += 1; return startupStream; } },
   },
   window: {
     __TAURI__: { core: { invoke: async (command) => {
+      if (command === "permission_status") return permissions;
       assert.equal(command, "list_networks", "startup must not connect to Wi-Fi");
       return [];
     } } },
@@ -240,9 +266,19 @@ const context = createContext({
   },
   setTimeout: () => 1, // Do not start a capture loop in the startup test.
   clearTimeout() {},
+  setInterval: () => { permissionPolls += 1; return 2; },
+  clearInterval() {},
 });
 runInContext(main.replace(/^import[\s\S]*?from "[^"]+";\n/gm, ""), context);
 await runInContext("startScanning()", context);
+assert.equal(cameraRequests, 0, "a missing permission must block the camera");
+assert.equal(element("#permission-panel").classList.contains("hidden"), false);
+assert.equal(element("#status").textContent, "Permission needed");
+assert.equal(permissionPolls, 1, "poll until the user grants the permission");
+permissions = permissions.map((permission) => ({ ...permission, state: "granted" }));
+await runInContext("startScanning(true)", context);
+assert.equal(cameraRequests, 1, "scanning starts once every permission is granted");
+assert.equal(element("#permission-panel").classList.contains("hidden"), true);
 assert.equal(visibleWhenPlaybackRequested, true, "show the camera before requesting playback");
 assert.equal(element("#status").textContent, "Scanning for QR code");
 runInContext("stopScanning()", context);

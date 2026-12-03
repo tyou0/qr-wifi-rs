@@ -66,6 +66,10 @@
         <section id="tab-connect" class="tab-pane">
           <div class="connect-main">
             <p class="description">Scan a Wi-Fi QR code with your camera to connect instantly.</p>
+            <div id="permission-panel" class="permission-panel hidden" role="status">
+              <p class="permission-title">Grant these permissions to scan and connect:</p>
+              <ul id="permission-list" class="permission-list"></ul>
+            </div>
             <button id="scan-camera" class="primary-btn">Start Scanning</button>
             <button id="stop-scan" class="secondary-btn hidden">Stop Scanning</button>
             <div id="scanner-container" class="scanner-container hidden">

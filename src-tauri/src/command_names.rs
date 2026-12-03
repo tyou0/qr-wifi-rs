@@ -8,4 +8,7 @@ pub const GUI_COMMANDS: &[&str] = &[
     "share_custom",
     "connect_network",
     "decode_qr",
+    "permission_status",
+    "request_permission",
+    "open_permission_settings",
 ];

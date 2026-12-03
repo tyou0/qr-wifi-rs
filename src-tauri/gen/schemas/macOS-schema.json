@@ -207,6 +207,24 @@
           "markdownDescription": "Enables the list_networks command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_permission_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-permission-settings",
+          "markdownDescription": "Enables the open_permission_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the permission_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-permission-status",
+          "markdownDescription": "Enables the permission_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the request_permission command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-request-permission",
+          "markdownDescription": "Enables the request_permission command without any pre-configured scope."
+        },
+        {
           "description": "Enables the share_current command without any pre-configured scope.",
           "type": "string",
           "const": "allow-share-current",
@@ -247,6 +265,24 @@
           "type": "string",
           "const": "deny-list-networks",
           "markdownDescription": "Denies the list_networks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_permission_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-permission-settings",
+          "markdownDescription": "Denies the open_permission_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the permission_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-permission-status",
+          "markdownDescription": "Denies the permission_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the request_permission command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-request-permission",
+          "markdownDescription": "Denies the request_permission command without any pre-configured scope."
         },
         {
           "description": "Denies the share_current command without any pre-configured scope.",

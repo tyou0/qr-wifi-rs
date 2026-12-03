@@ -7,6 +7,7 @@ import {
 } from "./scanner.mjs";
 import { appendConsoleText, formatScannedQr } from "./console.mjs";
 import { ScanSession } from "./scanner-state.mjs";
+import { describePermission, missingPermissions } from "./permissions.mjs";
 
 // QR Wi-Fi RS frontend. Vanilla JS — no framework, no bundler.
 // All heavy lifting happens in Rust via Tauri commands (window.__TAURI__).
@@ -35,6 +36,8 @@ const networkList = $("#network-list");
 const networkSearch = $("#network-search");
 const securityInput = $("#custom-security");
 const passwordGroup = $("#password-group");
+const permissionPanel = $("#permission-panel");
+const permissionList = $("#permission-list");
 
 const qrModal = $("#qr-modal");
 const qrImage = $("#qr-image");
@@ -46,6 +49,9 @@ let allNetworks = [];
 let scanStream = null;
 let scanTimer = null;
 let isDecoding = false;
+let checkingPermissions = false;
+let permissionPoll = null;
+let shownPermissions = "";
 const scanSession = new ScanSession();
 const scanCanvas = document.createElement("canvas");
 const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
@@ -110,7 +116,10 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     $(`#tab-${tab}`).classList.add("active");
-    if (tab !== "connect") stopScanning();
+    if (tab !== "connect") {
+      hidePermissions();
+      stopScanning();
+    }
   });
 });
 
@@ -206,8 +215,79 @@ $("#custom-form").addEventListener("submit", async (event) => {
   }
 });
 
+// Check OS permissions before opening the camera. While any is missing, show
+// the checklist and poll so scanning starts as soon as the user grants them.
+function permissionButton(label, command, kind) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary-btn";
+  button.textContent = label;
+  button.addEventListener("click", () => invoke(command, { kind }).catch(handleError));
+  return button;
+}
+function permissionItem(permission) {
+  const { name, detail, canPrompt } = describePermission(permission);
+  const item = document.createElement("li");
+  item.className = "permission-item";
+  const text = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = name;
+  const info = document.createElement("p");
+  info.textContent = detail;
+  text.append(title, info);
+  const actions = document.createElement("div");
+  actions.className = "permission-actions";
+  if (canPrompt) actions.append(permissionButton("Allow", "request_permission", permission.kind));
+  actions.append(permissionButton("Open Settings", "open_permission_settings", permission.kind));
+  item.append(text, actions);
+  return item;
+}
+function showPermissions(missing) {
+  // Re-render only on change so a poll never swaps a button mid-click.
+  const key = JSON.stringify(missing);
+  if (key !== shownPermissions) {
+    shownPermissions = key;
+    permissionList.replaceChildren(...missing.map(permissionItem));
+  }
+  permissionPanel.classList.remove("hidden");
+  permissionPoll ??= setInterval(() => void startScanning(true), 1000);
+}
+function hidePermissions() {
+  clearInterval(permissionPoll);
+  permissionPoll = null;
+  shownPermissions = "";
+  permissionPanel.classList.add("hidden");
+}
+async function startScanning(fromPoll = false) {
+  if (checkingPermissions || scanSession.phase !== "idle") return;
+  checkingPermissions = true;
+  let missing;
+  try {
+    missing = missingPermissions(await invoke("permission_status"));
+  } catch (error) {
+    hidePermissions();
+    handleError(error);
+    return;
+  } finally {
+    checkingPermissions = false;
+  }
+  // The user may have left the tab while the check was running.
+  if ((fromPoll && !permissionPoll) || !$("#tab-connect").classList.contains("active")) return;
+  if (missing.length > 0) {
+    if (!fromPoll) {
+      print(`Permission needed: ${missing.map((p) => describePermission(p).name).join(", ")}.`);
+      setStatus("Permission needed", "error");
+    }
+    showPermissions(missing);
+    return;
+  }
+  if (permissionPoll) print("Permissions granted.");
+  hidePermissions();
+  await openCamera();
+}
+
 // Camera scanning: capture a frame, send the JPEG to Rust for QR decoding.
-async function startScanning() {
+async function openCamera() {
   const token = scanSession.begin();
   if (token === null) return;
 
@@ -382,7 +462,7 @@ async function captureAndDecode() {
     isDecoding = false;
   }
 }
-$("#scan-camera").addEventListener("click", startScanning);
+$("#scan-camera").addEventListener("click", () => startScanning());
 $("#stop-scan").addEventListener("click", stopScanning);
 
 function handleError(error, inList = false) {
