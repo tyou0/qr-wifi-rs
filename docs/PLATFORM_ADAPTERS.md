@@ -158,7 +158,9 @@ macOS protects Wi-Fi identities with Location Services authorization. The GUI
 requests permission on its main run loop and includes usage descriptions in the
 bundle. Enable QR Wi-Fi RS under System Settings > Privacy & Security > Location
 Services when denied; terminal builds need their terminal app authorized.
-No location coordinates are requested. Camera permission is separate.
+No location coordinates are requested. Camera permission is separate; the GUI
+checks camera and Location Services (`src-tauri/src/permissions.rs`) before it
+starts scanning and offers Allow / Open Settings for each missing one.
 
 ---
 

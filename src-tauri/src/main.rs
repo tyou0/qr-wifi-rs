@@ -9,7 +9,7 @@
 
 mod command_names;
 mod media_capture;
-mod wifi_permission;
+mod permissions;
 
 use qr_wifi_core::{
     decode_image_base64, default_adapter, networks, parse_payload,
@@ -79,6 +79,24 @@ fn decode_qr(image_base64: String) -> Result<DecodedQr, String> {
     })
 }
 
+// Status checks may block on the system Location Services switch, so they run
+// on the worker pool. Prompts must be shown from the main thread.
+#[tauri::command(async)]
+fn permission_status() -> Vec<permissions::Permission> {
+    permissions::status()
+}
+
+#[tauri::command]
+fn request_permission(app: tauri::AppHandle, kind: permissions::Kind) -> Result<(), String> {
+    app.run_on_main_thread(move || permissions::request(kind))
+        .map_err(to_message)
+}
+
+#[tauri::command(async)]
+fn open_permission_settings(kind: permissions::Kind) -> Result<(), String> {
+    permissions::open_settings(kind)
+}
+
 fn main() {
     // WKWebView rejects camera access from Tauri's custom `tauri://` scheme.
     // Bind first, before creating the webview, so another local process cannot
@@ -93,7 +111,7 @@ fn main() {
     tauri::Builder::default()
         .on_window_event(|_, event| {
             if matches!(event, tauri::WindowEvent::Focused(true)) {
-                wifi_permission::request();
+                permissions::request(permissions::Kind::Location);
             }
         })
         .setup(move |app| {
@@ -144,7 +162,8 @@ fn main() {
             app.add_capability(capability)?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.clone()))
                 .title("QR Wi-Fi RS")
-                .inner_size(480.0, 720.0)
+                .inner_size(400.0, 600.0)
+                .min_inner_size(340.0, 480.0)
                 .resizable(true)
                 .build()?;
             media_capture::configure(&window, url.origin().ascii_serialization().as_str())?;
@@ -158,6 +177,9 @@ fn main() {
             share_custom,
             connect_network,
             decode_qr,
+            permission_status,
+            request_permission,
+            open_permission_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

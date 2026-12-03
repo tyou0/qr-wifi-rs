@@ -7,6 +7,7 @@ import {
 } from "./scanner.mjs";
 import { appendConsoleText, formatScannedQr } from "./console.mjs";
 import { ScanSession } from "./scanner-state.mjs";
+import { describePermission, missingPermissions } from "./permissions.mjs";
 
 // QR Wi-Fi RS frontend. Vanilla JS — no framework, no bundler.
 // All heavy lifting happens in Rust via Tauri commands (window.__TAURI__).
@@ -35,6 +36,8 @@ const networkList = $("#network-list");
 const networkSearch = $("#network-search");
 const securityInput = $("#custom-security");
 const passwordGroup = $("#password-group");
+const permissionPanel = $("#permission-panel");
+const permissionList = $("#permission-list");
 
 const qrModal = $("#qr-modal");
 const qrImage = $("#qr-image");
@@ -46,6 +49,10 @@ let allNetworks = [];
 let scanStream = null;
 let scanTimer = null;
 let isDecoding = false;
+let checkingPermissions = -1; // generation of the check in flight
+let permissionPoll = null;
+let shownPermissions = "";
+let permissionCheck = 0; // bumped on hide, so stale checks are ignored
 const scanSession = new ScanSession();
 const scanCanvas = document.createElement("canvas");
 const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
@@ -53,10 +60,11 @@ const MAX_CONSOLE_CHARS = 100_000;
 
 function setStatus(message, kind = "idle") {
   status.textContent = message;
+  status.title = message; // the pill truncates long messages
   status.dataset.kind = kind;
 }
 function print(text) {
-  const placeholder = "Generated status/logs will appear here.";
+  const placeholder = "Status and scan details will appear here.";
   if (output.textContent === placeholder) output.textContent = "";
   // textContent keeps QR-controlled SSIDs/passwords inert while preserving a
   // scrollable chronological record for studying decode and connection stages.
@@ -92,14 +100,17 @@ window.addEventListener("keydown", (event) => {
 });
 
 $("#clear-output").addEventListener("click", () => {
-  output.textContent = "Generated status/logs will appear here.";
+  output.textContent = "Status and scan details will appear here.";
   outputViewport.scrollTop = 0;
 });
+function setConsoleOpen(open) {
+  consoleSection.classList.toggle("collapsed", !open);
+  toggleConsole.setAttribute("aria-expanded", String(open));
+  toggleConsole.textContent = open ? "Hide" : "Show";
+  if (open) outputViewport.scrollTop = outputViewport.scrollHeight;
+}
 toggleConsole.addEventListener("click", () => {
-  const collapsed = consoleSection.classList.toggle("collapsed");
-  toggleConsole.setAttribute("aria-expanded", String(!collapsed));
-  toggleConsole.textContent = collapsed ? "Show" : "Hide";
-  if (!collapsed) outputViewport.scrollTop = outputViewport.scrollHeight;
+  setConsoleOpen(consoleSection.classList.toggle("collapsed") === false);
 });
 
 // Tabs
@@ -110,7 +121,10 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     $(`#tab-${tab}`).classList.add("active");
-    if (tab !== "connect") stopScanning();
+    if (tab !== "connect") {
+      hidePermissions();
+      stopScanning();
+    }
   });
 });
 
@@ -127,6 +141,36 @@ function fuzzyMatch(text, query) {
   }
   return idx === query.length;
 }
+const SECURITY_LABELS = { nopass: "Open" };
+function networkRow(network) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "network-card";
+  const name = document.createElement("span");
+  name.className = "net-name";
+  name.textContent = network.ssid;
+  const meta = document.createElement("span");
+  meta.className = "net-meta";
+  if (network.active) {
+    const badge = document.createElement("span");
+    badge.className = "net-badge";
+    badge.textContent = "Connected";
+    meta.append(badge);
+  }
+  const security = document.createElement("span");
+  security.textContent = SECURITY_LABELS[network.security] ?? network.security;
+  meta.append(security);
+  if (typeof network.signal === "number") {
+    const bars = document.createElement("span");
+    bars.className = "signal";
+    bars.title = `Signal ${network.signal}%`;
+    bars.dataset.level = String(Math.min(4, Math.max(1, Math.ceil(network.signal / 25))));
+    for (let i = 0; i < 4; i += 1) bars.append(document.createElement("i"));
+    meta.append(bars);
+  }
+  button.append(name, meta);
+  return button;
+}
 function renderNetworks(networks) {
   networkList.innerHTML = "";
   if (networks.length === 0) {
@@ -134,10 +178,7 @@ function renderNetworks(networks) {
     return;
   }
   for (const network of networks) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "network-card";
-    button.textContent = network.active ? `* ${network.ssid}` : network.ssid;
+    const button = networkRow(network);
     button.addEventListener("click", async () => {
       setStatus(`Building QR for ${network.ssid}...`, "loading");
       try {
@@ -206,8 +247,82 @@ $("#custom-form").addEventListener("submit", async (event) => {
   }
 });
 
+// Check OS permissions before opening the camera. While any is missing, show
+// the checklist and poll so scanning starts as soon as the user grants them.
+function permissionButton(label, command, kind) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary-btn";
+  button.textContent = label;
+  button.addEventListener("click", () => invoke(command, { kind }).catch(handleError));
+  return button;
+}
+function permissionItem(permission) {
+  const { name, detail, canPrompt } = describePermission(permission);
+  const item = document.createElement("li");
+  item.className = "permission-item";
+  const text = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = name;
+  const info = document.createElement("p");
+  info.textContent = detail;
+  text.append(title, info);
+  const actions = document.createElement("div");
+  actions.className = "permission-actions";
+  if (canPrompt) actions.append(permissionButton("Allow", "request_permission", permission.kind));
+  actions.append(permissionButton("Open Settings", "open_permission_settings", permission.kind));
+  item.append(text, actions);
+  return item;
+}
+function showPermissions(missing) {
+  // Re-render only on change so a poll never swaps a button mid-click.
+  const key = JSON.stringify(missing);
+  if (key !== shownPermissions) {
+    shownPermissions = key;
+    permissionList.replaceChildren(...missing.map(permissionItem));
+  }
+  permissionPanel.classList.remove("hidden");
+  permissionPoll ??= setInterval(() => void startScanning(true), 1000);
+}
+function hidePermissions() {
+  permissionCheck += 1;
+  clearInterval(permissionPoll);
+  permissionPoll = null;
+  shownPermissions = "";
+  permissionPanel.classList.add("hidden");
+}
+async function startScanning(fromPoll = false) {
+  if (checkingPermissions === permissionCheck || scanSession.phase !== "idle") return;
+  const check = permissionCheck;
+  checkingPermissions = check;
+  let missing;
+  try {
+    missing = missingPermissions(await invoke("permission_status"));
+  } catch (error) {
+    if (check !== permissionCheck) return;
+    hidePermissions();
+    handleError(error);
+    return;
+  } finally {
+    if (checkingPermissions === check) checkingPermissions = -1;
+  }
+  // The user left the tab (or a newer check took over) while this one ran.
+  if (check !== permissionCheck) return;
+  if (missing.length > 0) {
+    if (!fromPoll) {
+      print(`Permission needed: ${missing.map((p) => describePermission(p).name).join(", ")}.`);
+      setStatus("Permission needed", "error");
+    }
+    showPermissions(missing);
+    return;
+  }
+  if (permissionPoll) print("Permissions granted.");
+  hidePermissions();
+  await openCamera();
+}
+
 // Camera scanning: capture a frame, send the JPEG to Rust for QR decoding.
-async function startScanning() {
+async function openCamera() {
   const token = scanSession.begin();
   if (token === null) return;
 
@@ -259,8 +374,7 @@ async function startScanning() {
       userAgent: navigator.userAgent,
       hasCameraApi: Boolean(navigator.mediaDevices?.getUserMedia),
     });
-    print(message);
-    setStatus(message, "error");
+    handleError(message);
     stopScanning();
   }
 }
@@ -382,13 +496,14 @@ async function captureAndDecode() {
     isDecoding = false;
   }
 }
-$("#scan-camera").addEventListener("click", startScanning);
+$("#scan-camera").addEventListener("click", () => startScanning());
 $("#stop-scan").addEventListener("click", stopScanning);
 
 function handleError(error, inList = false) {
   const message = typeof error === "string" ? error : error?.message ?? String(error);
   print(message);
   setStatus(message, "error");
+  setConsoleOpen(true); // errors carry fix-it guidance the status pill truncates
   if (inList) networkList.textContent = message;
 }
 

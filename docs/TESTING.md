@@ -38,6 +38,12 @@ restart; its cause was not established. Automated tests cover security mapping
 and the required camera and Location Services bundle metadata, but they do not
 replace a real camera and Wi-Fi connection test.
 
+On 2026-11-16, the user again confirmed a successful physical scan and Wi-Fi
+connection on mchoi. The macOS `compatible` unit tests use synthetic CoreWLAN
+networks and a synthetic WPA QR payload; they do not change Wi-Fi settings.
+To verify a signed Mac bundle's camera and Location Services permissions, run
+`QR_WIFI_MACOS_APP="path/to/QR Wi-Fi RS.app" node scripts/test-camera-scanner.mjs`.
+
 ---
 
 ## Running Tests

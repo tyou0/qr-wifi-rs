@@ -467,6 +467,10 @@ requests Location Services permission because macOS protects Wi-Fi network names
 Enable it under System Settings > Privacy & Security > Location Services if
 access was denied. Terminal builds need authorization for their terminal app.
 No location coordinates are collected. Camera scanning requires camera permission.
+Before scanning, the Connect tab checks both permissions. If one is missing, it
+lists it with an Allow button (first request) and an Open Settings button, then
+starts the camera once both are granted. Ad-hoc signed builds may need to be
+granted again after each rebuild, because macOS ties the grant to the signature.
 
 Current-network detection reads the live interface, never a saved profile or
 historical log. Connections use a directed scan, check the requested security,

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createContext, runInContext } from "node:vm";
+import { describePermission, missingPermissions } from "../frontend/permissions.mjs";
 import {
   cameraCaptureDimensions,
   cameraErrorMessage,
@@ -137,6 +139,53 @@ assert.ok(
   "The hardened macOS app must include the Location Services entitlement",
 );
 assert.equal(JSON.parse(tauriConfig).bundle.macOS.entitlements, "entitlements.plist");
+if (process.env.QR_WIFI_MACOS_APP) {
+  const app = process.env.QR_WIFI_MACOS_APP;
+  execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", app]);
+  const signedEntitlements = execFileSync(
+    "/usr/bin/codesign",
+    ["-d", "--entitlements", ":-", app],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  for (const entitlement of [
+    "com.apple.security.device.camera",
+    "com.apple.security.personal-information.location",
+  ]) {
+    const key = entitlement.replaceAll(".", "\\.");
+    assert.ok(
+      new RegExp(`<key>${key}</key>\\s*<true\\s*/>`).test(signedEntitlements),
+      `The signed macOS app must include ${entitlement}`,
+    );
+  }
+  for (const key of [
+    "NSCameraUsageDescription",
+    "NSLocationUsageDescription",
+    "NSLocationWhenInUseUsageDescription",
+  ]) {
+    const description = execFileSync(
+      "/usr/bin/plutil",
+      ["-extract", key, "raw", "-o", "-", `${app}/Contents/Info.plist`],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    assert.ok(description.trim(), `The macOS bundle must include ${key}`);
+  }
+}
+// Scanning must check camera and Location Services before opening the camera,
+// and offer a way to grant each missing permission.
+assert.deepEqual(
+  missingPermissions([
+    { kind: "camera", state: "granted" },
+    { kind: "location", state: "denied" },
+  ]),
+  [{ kind: "location", state: "denied" }],
+);
+assert.deepEqual(missingPermissions([]), [], "platforms without OS permissions scan directly");
+assert.equal(describePermission({ kind: "camera", state: "prompt" }).canPrompt, true);
+assert.equal(describePermission({ kind: "location", state: "denied" }).canPrompt, false);
+assert.match(describePermission({ kind: "location", state: "off" }).detail, /off for this Mac/);
+for (const command of ["permission_status", "request_permission", "open_permission_settings"]) {
+  assert.match(rustMain, new RegExp(`\\b${command},`), `main.rs must register ${command}`);
+}
 assert.match(rustMain, /TcpListener::bind\(\("127\.0\.0\.1", 0\)\)/);
 assert.match(rustMain, /WebviewUrl::External\(url\.clone\(\)\)/);
 
@@ -156,7 +205,8 @@ for (const command of ["decode_qr", "connect_network"]) {
 const elements = new Map();
 function element(selector) {
   if (!elements.has(selector)) {
-    const classes = new Set(selector === "#scanner-container" ? ["hidden"] : []);
+    const initial = { "#scanner-container": ["hidden"], "#permission-panel": ["hidden"], "#tab-connect": ["active"] };
+    const classes = new Set(initial[selector] ?? []);
     elements.set(selector, {
       textContent: "",
       value: "",
@@ -167,6 +217,8 @@ function element(selector) {
         contains: (name) => classes.has(name),
       },
       addEventListener() {},
+      append() {},
+      replaceChildren() {},
       getContext: () => ({}),
     });
   }
@@ -180,6 +232,10 @@ element("#scan-video").play = () => {
     ? Promise.resolve()
     : Promise.reject(new Error("Hidden video cannot start playback in WebKitGTK"));
 };
+let cameraRequests = 0;
+let permissionPolls = 0;
+let pendingPermissions = null;
+let permissions = [{ kind: "camera", state: "granted" }, { kind: "location", state: "denied" }];
 const startupStream = { getTracks: () => [{ stop: () => { stoppedTracks += 1; } }] };
 const context = createContext({
   cameraCaptureDimensions,
@@ -190,6 +246,8 @@ const context = createContext({
   ScanSession,
   appendConsoleText,
   formatScannedQr,
+  describePermission,
+  missingPermissions,
   document: {
     querySelector: element,
     querySelectorAll: () => [],
@@ -197,10 +255,11 @@ const context = createContext({
   },
   navigator: {
     userAgent: "Linux",
-    mediaDevices: { getUserMedia: async () => startupStream },
+    mediaDevices: { getUserMedia: async () => { cameraRequests += 1; return startupStream; } },
   },
   window: {
     __TAURI__: { core: { invoke: async (command) => {
+      if (command === "permission_status") return pendingPermissions ?? permissions;
       assert.equal(command, "list_networks", "startup must not connect to Wi-Fi");
       return [];
     } } },
@@ -208,12 +267,37 @@ const context = createContext({
   },
   setTimeout: () => 1, // Do not start a capture loop in the startup test.
   clearTimeout() {},
+  setInterval: () => { permissionPolls += 1; return 2; },
+  clearInterval() {},
 });
 runInContext(main.replace(/^import[\s\S]*?from "[^"]+";\n/gm, ""), context);
 await runInContext("startScanning()", context);
+assert.equal(cameraRequests, 0, "a missing permission must block the camera");
+assert.equal(element("#permission-panel").classList.contains("hidden"), false);
+assert.equal(element("#status").textContent, "Permission needed");
+assert.equal(permissionPolls, 1, "poll until the user grants the permission");
+permissions = permissions.map((permission) => ({ ...permission, state: "granted" }));
+await runInContext("startScanning(true)", context);
+assert.equal(cameraRequests, 1, "scanning starts once every permission is granted");
+assert.equal(element("#permission-panel").classList.contains("hidden"), true);
 assert.equal(visibleWhenPlaybackRequested, true, "show the camera before requesting playback");
 assert.equal(element("#status").textContent, "Scanning for QR code");
 runInContext("stopScanning()", context);
 assert.equal(stoppedTracks, 1, "Stop must release the camera after successful startup");
+
+// A check still running when the user leaves the tab must not open the camera
+// later, even if the user has come back by the time it resolves.
+let resolvePermissions;
+pendingPermissions = new Promise((resolve) => { resolvePermissions = resolve; });
+const staleStart = runInContext("startScanning()", context);
+runInContext("hidePermissions()", context); // what a tab switch does
+pendingPermissions = null;
+// A fresh Start click must not be blocked by the stale check still running.
+await runInContext("startScanning()", context);
+assert.equal(cameraRequests, 2, "a new Start click runs its own permission check");
+runInContext("stopScanning()", context);
+resolvePermissions(permissions);
+await staleStart;
+assert.equal(cameraRequests, 2, "a stale permission check must not open the camera");
 
 console.log("camera scanner contract: PASS");
