@@ -292,8 +292,12 @@ pendingPermissions = new Promise((resolve) => { resolvePermissions = resolve; })
 const staleStart = runInContext("startScanning()", context);
 runInContext("hidePermissions()", context); // what a tab switch does
 pendingPermissions = null;
+// A fresh Start click must not be blocked by the stale check still running.
+await runInContext("startScanning()", context);
+assert.equal(cameraRequests, 2, "a new Start click runs its own permission check");
+runInContext("stopScanning()", context);
 resolvePermissions(permissions);
 await staleStart;
-assert.equal(cameraRequests, 1, "a stale permission check must not open the camera");
+assert.equal(cameraRequests, 2, "a stale permission check must not open the camera");
 
 console.log("camera scanner contract: PASS");

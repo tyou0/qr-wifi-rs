@@ -49,7 +49,7 @@ let allNetworks = [];
 let scanStream = null;
 let scanTimer = null;
 let isDecoding = false;
-let checkingPermissions = false;
+let checkingPermissions = -1; // generation of the check in flight
 let permissionPoll = null;
 let shownPermissions = "";
 let permissionCheck = 0; // bumped on hide, so stale checks are ignored
@@ -292,9 +292,9 @@ function hidePermissions() {
   permissionPanel.classList.add("hidden");
 }
 async function startScanning(fromPoll = false) {
-  if (checkingPermissions || scanSession.phase !== "idle") return;
-  checkingPermissions = true;
+  if (checkingPermissions === permissionCheck || scanSession.phase !== "idle") return;
   const check = permissionCheck;
+  checkingPermissions = check;
   let missing;
   try {
     missing = missingPermissions(await invoke("permission_status"));
@@ -304,7 +304,7 @@ async function startScanning(fromPoll = false) {
     handleError(error);
     return;
   } finally {
-    checkingPermissions = false;
+    if (checkingPermissions === check) checkingPermissions = -1;
   }
   // The user left the tab (or a newer check took over) while this one ran.
   if (check !== permissionCheck) return;
