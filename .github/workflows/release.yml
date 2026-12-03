@@ -141,6 +141,8 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             desktop-file-validate "$RUNNER_TEMP/combined-installed/share/applications/com.thetomyou.qrwifirs.desktop"
             xvfb-run -a bash -c '"$RUNNER_TEMP/combined-installed/bin/qr-wifi-gui" & app=$!; sleep 5; kill -0 "$app"; result=$?; kill "$app" 2>/dev/null || true; exit "$result"'
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            QR_WIFI_MACOS_APP="$RUNNER_TEMP/Applications/QR Wi-Fi RS.app" node scripts/test-camera-scanner.mjs
           fi
 
       - name: Smoke test Windows combined archive (PowerShell 5.1)
@@ -156,9 +158,10 @@ jobs:
           if ($app.HasExited) { throw 'Installed desktop app exited unexpectedly.' }
           Stop-Process -Id $app.Id
 
-      - name: Verify ad-hoc macOS signature
+      - name: Verify ad-hoc macOS signature and permissions
         if: runner.os == 'macOS'
-        run: codesign --verify --deep --strict --verbose=2 "target/release/bundle/macos/QR Wi-Fi RS.app"
+        run: |
+          QR_WIFI_MACOS_APP="target/release/bundle/macos/QR Wi-Fi RS.app" node scripts/test-camera-scanner.mjs
 
       - name: Collect uniquely named desktop artifacts
         shell: bash

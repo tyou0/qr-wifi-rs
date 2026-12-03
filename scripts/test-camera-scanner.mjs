@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createContext, runInContext } from "node:vm";
 import {
@@ -137,6 +138,37 @@ assert.ok(
   "The hardened macOS app must include the Location Services entitlement",
 );
 assert.equal(JSON.parse(tauriConfig).bundle.macOS.entitlements, "entitlements.plist");
+if (process.env.QR_WIFI_MACOS_APP) {
+  const app = process.env.QR_WIFI_MACOS_APP;
+  execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", app]);
+  const signedEntitlements = execFileSync(
+    "/usr/bin/codesign",
+    ["-d", "--entitlements", ":-", app],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  for (const entitlement of [
+    "com.apple.security.device.camera",
+    "com.apple.security.personal-information.location",
+  ]) {
+    const key = entitlement.replaceAll(".", "\\.");
+    assert.ok(
+      new RegExp(`<key>${key}</key>\\s*<true\\s*/>`).test(signedEntitlements),
+      `The signed macOS app must include ${entitlement}`,
+    );
+  }
+  for (const key of [
+    "NSCameraUsageDescription",
+    "NSLocationUsageDescription",
+    "NSLocationWhenInUseUsageDescription",
+  ]) {
+    const description = execFileSync(
+      "/usr/bin/plutil",
+      ["-extract", key, "raw", "-o", "-", `${app}/Contents/Info.plist`],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    assert.ok(description.trim(), `The macOS bundle must include ${key}`);
+  }
+}
 assert.match(rustMain, /TcpListener::bind\(\("127\.0\.0\.1", 0\)\)/);
 assert.match(rustMain, /WebviewUrl::External\(url\.clone\(\)\)/);
 

@@ -263,6 +263,55 @@ impl WifiAdapter for MacosAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2::{define_class, msg_send, ClassType};
+
+    // Exercise the real CoreWLAN selector used by `compatible` without a radio.
+    define_class!(
+        #[unsafe(super(CWNetwork))]
+        struct TestWpa2Network;
+
+        impl TestWpa2Network {
+            #[unsafe(method(supportsSecurity:))]
+            fn supports_security(&self, security: CWSecurity) -> bool {
+                security == CWSecurity::WPA2Personal
+            }
+        }
+    );
+
+    define_class!(
+        #[unsafe(super(CWNetwork))]
+        struct TestEnterpriseNetwork;
+
+        impl TestEnterpriseNetwork {
+            #[unsafe(method(supportsSecurity:))]
+            fn supports_security(&self, security: CWSecurity) -> bool {
+                security == CWSecurity::WPA2Enterprise
+            }
+        }
+    );
+
+    // A physical WPA QR connection was confirmed on mchoi; this fixture uses no real credentials.
+    #[test]
+    fn wpa_qr_accepts_personal_wpa2_but_not_open_or_wep() {
+        let payload = "WIFI:S:fixture;T:WPA;P:fixture-password;;";
+        let credentials = crate::parse_payload(payload).unwrap();
+        let network: Retained<TestWpa2Network> =
+            unsafe { msg_send![TestWpa2Network::class(), new] };
+
+        assert!(compatible(&network, credentials.security));
+        assert!(compatible(&network, WifiSecurity::Wpa2));
+        assert!(!compatible(&network, WifiSecurity::Nopass));
+        assert!(!compatible(&network, WifiSecurity::Wep));
+        assert!(!compatible(&network, WifiSecurity::Wpa3));
+    }
+
+    #[test]
+    fn personal_wpa_qr_does_not_accept_an_enterprise_network() {
+        let network: Retained<TestEnterpriseNetwork> =
+            unsafe { msg_send![TestEnterpriseNetwork::class(), new] };
+        assert!(!compatible(&network, WifiSecurity::Wpa));
+        assert!(!compatible(&network, WifiSecurity::Wpa2));
+    }
 
     #[test]
     fn wpa_security_types_map_to_wifi_qr_types() {
