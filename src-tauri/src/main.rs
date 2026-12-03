@@ -92,7 +92,7 @@ fn request_permission(app: tauri::AppHandle, kind: permissions::Kind) -> Result<
         .map_err(to_message)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_permission_settings(kind: permissions::Kind) -> Result<(), String> {
     permissions::open_settings(kind)
 }

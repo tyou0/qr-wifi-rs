@@ -234,6 +234,7 @@ element("#scan-video").play = () => {
 };
 let cameraRequests = 0;
 let permissionPolls = 0;
+let pendingPermissions = null;
 let permissions = [{ kind: "camera", state: "granted" }, { kind: "location", state: "denied" }];
 const startupStream = { getTracks: () => [{ stop: () => { stoppedTracks += 1; } }] };
 const context = createContext({
@@ -258,7 +259,7 @@ const context = createContext({
   },
   window: {
     __TAURI__: { core: { invoke: async (command) => {
-      if (command === "permission_status") return permissions;
+      if (command === "permission_status") return pendingPermissions ?? permissions;
       assert.equal(command, "list_networks", "startup must not connect to Wi-Fi");
       return [];
     } } },
@@ -283,5 +284,16 @@ assert.equal(visibleWhenPlaybackRequested, true, "show the camera before request
 assert.equal(element("#status").textContent, "Scanning for QR code");
 runInContext("stopScanning()", context);
 assert.equal(stoppedTracks, 1, "Stop must release the camera after successful startup");
+
+// A check still running when the user leaves the tab must not open the camera
+// later, even if the user has come back by the time it resolves.
+let resolvePermissions;
+pendingPermissions = new Promise((resolve) => { resolvePermissions = resolve; });
+const staleStart = runInContext("startScanning()", context);
+runInContext("hidePermissions()", context); // what a tab switch does
+pendingPermissions = null;
+resolvePermissions(permissions);
+await staleStart;
+assert.equal(cameraRequests, 1, "a stale permission check must not open the camera");
 
 console.log("camera scanner contract: PASS");

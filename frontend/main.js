@@ -52,6 +52,7 @@ let isDecoding = false;
 let checkingPermissions = false;
 let permissionPoll = null;
 let shownPermissions = "";
+let permissionCheck = 0; // bumped on hide, so stale checks are ignored
 const scanSession = new ScanSession();
 const scanCanvas = document.createElement("canvas");
 const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
@@ -284,6 +285,7 @@ function showPermissions(missing) {
   permissionPoll ??= setInterval(() => void startScanning(true), 1000);
 }
 function hidePermissions() {
+  permissionCheck += 1;
   clearInterval(permissionPoll);
   permissionPoll = null;
   shownPermissions = "";
@@ -292,18 +294,20 @@ function hidePermissions() {
 async function startScanning(fromPoll = false) {
   if (checkingPermissions || scanSession.phase !== "idle") return;
   checkingPermissions = true;
+  const check = permissionCheck;
   let missing;
   try {
     missing = missingPermissions(await invoke("permission_status"));
   } catch (error) {
+    if (check !== permissionCheck) return;
     hidePermissions();
     handleError(error);
     return;
   } finally {
     checkingPermissions = false;
   }
-  // The user may have left the tab while the check was running.
-  if ((fromPoll && !permissionPoll) || !$("#tab-connect").classList.contains("active")) return;
+  // The user left the tab (or a newer check took over) while this one ran.
+  if (check !== permissionCheck) return;
   if (missing.length > 0) {
     if (!fromPoll) {
       print(`Permission needed: ${missing.map((p) => describePermission(p).name).join(", ")}.`);
@@ -370,8 +374,7 @@ async function openCamera() {
       userAgent: navigator.userAgent,
       hasCameraApi: Boolean(navigator.mediaDevices?.getUserMedia),
     });
-    print(message);
-    setStatus(message, "error");
+    handleError(message);
     stopScanning();
   }
 }

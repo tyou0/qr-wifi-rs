@@ -174,6 +174,7 @@ select:focus-visible {
   display: none;
   min-height: 0;
   flex: 1;
+  overflow-y: auto; /* keep the camera preview clear of an open log */
   flex-direction: column;
   gap: 10px;
 }
