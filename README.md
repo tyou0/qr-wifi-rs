@@ -63,8 +63,15 @@ frontends.
 ### Desktop + CLI + TUI together
 
 The combined installer installs the desktop app, `qr-wifi` (CLI), and
-`qr-wifi-tui`. It creates a desktop launcher and installs per user, without
-`sudo`. Close the app before upgrading.
+`qr-wifi-tui`. It creates a desktop launcher and installs the app per user.
+Close the app before upgrading.
+
+On Ubuntu and Arch (including Omarchy), both source and archive installers
+check for NetworkManager, WebKitGTK and GStreamer camera plugins. They ask
+before installing missing system packages with sudo. For unattended installs,
+pass `--install-deps` to approve package installation in advance. Without that
+flag, a noninteractive install prints the missing package command and stops.
+The installer leaves your active Wi-Fi connection and network manager settings alone.
 
 From a source checkout, install the prerequisites below, then run **one** command
 from the repository root (the script also installs Tauri CLI if missing):
@@ -128,24 +135,24 @@ See [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) for detai
 sudo apt update
 sudo apt install build-essential pkg-config curl libwebkit2gtk-4.1-dev \
   libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
-  network-manager gstreamer1.0-plugins-good
+  network-manager gstreamer1.0-plugins-good gstreamer1.0-pipewire
 ```
 
 For the prebuilt Linux archive on Ubuntu 24.04+, only runtime packages are needed:
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0t64 libayatana-appindicator3-1 \
-  librsvg2-2 network-manager gstreamer1.0-plugins-good
+  librsvg2-2 network-manager gstreamer1.0-plugins-good gstreamer1.0-pipewire
 ```
 
 **Arch Linux (source build):**
 
 ```sh
 sudo pacman -Syu --needed base-devel pkgconf curl webkit2gtk-4.1 openssl \
-  gtk3 libappindicator-gtk3 librsvg networkmanager gst-plugins-good gst-plugin-pipewire
+  gtk3 librsvg networkmanager gst-plugins-good gst-plugin-pipewire
 ```
 
-For the prebuilt archive, omit `base-devel`, `pkgconf`, and `curl`.
+For the prebuilt archive, omit `base-devel`, `pkgconf`, `openssl` and `curl`.
 Linux Wi-Fi operations require **NetworkManager managing the Wi-Fi interface**;
 an iwd-only setup is not supported. Installing NetworkManager does not switch
 your existing network configuration automatically.
