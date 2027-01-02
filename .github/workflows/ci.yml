@@ -100,7 +100,7 @@ jobs:
       - name: Install simulated radio and access point
         run: |
           sudo apt-get update
-          sudo apt-get install -y network-manager hostapd dnsmasq-base qrencode iw "linux-modules-extra-$(uname -r)"
+          sudo apt-get install -y network-manager hostapd dnsmasq-base qrencode iw
 
       - name: Build CLI
         run: cargo build --locked -p qr-wifi-cli
