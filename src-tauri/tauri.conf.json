@@ -1,6 +1,6 @@
 {
   "productName": "QR Wi-Fi RS",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "identifier": "com.thetomyou.qrwifirs",
   "build": {
     "frontendDist": "../frontend",
@@ -22,6 +22,22 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "network-manager",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-pipewire"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "NetworkManager-wifi",
+          "gstreamer1-plugins-good",
+          "pipewire-gstreamer"
+        ]
+      }
+    },
     "macOS": {
       "entitlements": "entitlements.plist",
       "signingIdentity": "-",

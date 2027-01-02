@@ -28,6 +28,27 @@ We solve these with:
 2. **Fake adapter** for integration testing (in-memory implementation)
 3. **Pure logic tests** for payload, QR encoding, etc.
 
+### Share and connect by operating system
+
+| Flow | Linux | Windows | macOS |
+| ---- | ----- | ------- | ----- |
+| QR image to credentials, and back | every CI host | every CI host | every CI host |
+| CLI `--scan`, `--connect`, `--share` with a fake adapter | every CI host | every CI host | every CI host |
+| OS profile, security and callback logic | unit tests, NetworkManager fixtures | unit tests, native callback tests | CoreWLAN selector tests |
+| Join a real access point and share it again | `scripts/test-linux-wifi-radio.sh` | manual | manual |
+
+`scripts/test-linux-wifi-radio.sh` covers open, WPA2, hidden and WPA3-only
+networks, Android (`T:SAE`) and iPhone (`T:WPA`) QR codes, wrong passwords, and
+absent networks. It loads a kernel module and restarts NetworkManager, so run it
+only in a disposable VM:
+
+```bash
+sudo QR_WIFI_DISPOSABLE_VM=1 bash scripts/test-linux-wifi-radio.sh target/debug/qr-wifi
+```
+
+Hosted Windows and macOS machines have no Wi-Fi radio. Before a release, scan a
+phone's QR code and share the connection back on one real machine of each.
+
 ### macOS hardware verification
 
 On 2026-10-28, the desktop app was verified on an Apple silicon Mac running

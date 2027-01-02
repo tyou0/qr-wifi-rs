@@ -12,7 +12,8 @@ GitHub CI lives at:
 
 - `.github/workflows/ci.yml`
 
-It runs on pushes, pull requests, and manual dispatch:
+It runs on branch pushes (so mirrored Gitea branches get Windows and macOS
+checks before they merge), pull requests, and manual dispatch:
 
 - `cargo fmt --all -- --check`
 - `cargo clippy --locked --workspace --all-targets -- -D warnings`
@@ -33,7 +34,10 @@ All adapter parser/profile tests run on each host, while Windows FFI tests run
 on Windows. A separate Linux job tests the default workspace crates with Rust
 1.88, the minimum declared in `Cargo.toml`. That job also tests credential reads
 from real NetworkManager using inactive fixture profiles in a disposable
-container. Hardware Wi-Fi and camera behavior need manual verification on each OS.
+container. Another Linux job shares and connects through QR codes with the real
+CLI, NetworkManager, and a `hostapd` access point over simulated radios; see
+[`TESTING.md`](TESTING.md#share-and-connect-by-operating-system). Hardware Wi-Fi
+and camera behavior need manual verification on each OS.
 
 Gitea CI lives at:
 

@@ -40,7 +40,7 @@ class CombinedInstallTests(unittest.TestCase):
             (contents / "Info.plist").write_text("<plist></plist>")
             shutil.copy(self.bin / "qr-wifi-gui", contents / "MacOS/qr-wifi-gui")
 
-    def run_installer(self, packaged=False):
+    def run_installer(self, packaged=False, *, args=(), env=None):
         filename = "install.ps1" if WINDOWS else "install.sh"
         script = ROOT / "scripts" / filename
         if packaged:
@@ -55,7 +55,8 @@ class CombinedInstallTests(unittest.TestCase):
             command = ["bash", str(script), "--prefix", str(self.destination), "--applications-dir", str(self.apps)]
             if not packaged:
                 command += ["--prebuilt", str(self.payload)]
-        return subprocess.run(command, capture_output=True, text=True, cwd=self.base)
+        return subprocess.run([*command, *args], capture_output=True, text=True, cwd=self.base,
+                              stdin=subprocess.DEVNULL, env=env)
 
     def test_install_and_upgrade_from_extracted_archive(self):
         for attempt in range(2):
@@ -74,6 +75,53 @@ class CombinedInstallTests(unittest.TestCase):
             self.assertIn(f'Exec="{self.destination}/bin/qr-wifi-gui"', launcher.read_text())
             if shutil.which("desktop-file-validate"):
                 subprocess.run(["desktop-file-validate", str(launcher)], check=True)
+
+    @unittest.skipIf(WINDOWS, "Linux Bash installer")
+    def test_linux_packages_before_install(self):
+        # Keep every package operation inside the fixture, even when running as root.
+        tools = self.base / "tools"
+        tools.mkdir()
+        for name in ("bash", "dirname", "mkdir", "install", "sed"):
+            (tools / name).symlink_to(shutil.which(name))
+
+        def stub(name, body):
+            path = tools / name
+            path.write_text("#!/bin/sh\n" + body + "\n")
+            path.chmod(0o755)
+
+        stub("uname", 'if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi')
+        stub("sudo", 'exec "$@"')
+        (self.payload / "platform.txt").write_text("linux-x86_64\n")
+        env = {**os.environ, "PATH": str(tools)}
+        log = self.base / "packages"
+        for manager, expected in (
+            ("apt-get", "network-manager gstreamer1.0-plugins-good gstreamer1.0-pipewire"),
+            ("pacman", "networkmanager gst-plugins-good gst-plugin-pipewire"),
+        ):
+            with self.subTest(manager=manager):
+                stub("dpkg-query", 'case "$3" in network-manager|gstreamer*) exit 1;; *) echo installed;; esac')
+                stub(manager, """
+if [ "$1" = -Q ]; then
+    case "$2" in networkmanager|gst-*) exit 1;; *) exit 0;; esac
+fi
+echo "$@" > packages
+exit "${FAIL_INSTALL:-0}"
+""")
+                result = self.run_installer(packaged=True, env=env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+                self.assertFalse(log.exists())
+                self.assertFalse(self.destination.exists())
+                result = self.run_installer(packaged=True, args=("--install-deps",),
+                                            env={**env, "FAIL_INSTALL": "1"})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.destination.exists())
+                result = self.run_installer(packaged=True, args=("--install-deps",), env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(log.read_text().strip().endswith(expected))
+                self.assertTrue((self.destination / "bin/qr-wifi-gui").exists())
+                log.unlink()
+                shutil.rmtree(self.destination)
 
     def test_missing_artifact_does_not_modify_installation(self):
         (self.bin / ("qr-wifi-tui" + self.suffix)).unlink()

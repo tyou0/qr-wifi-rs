@@ -26,7 +26,7 @@ fn path(value: &str) -> OwnedObjectPath {
 #[derive(Default)]
 struct State {
     visible: AtomicBool,
-    scanned: AtomicBool,
+    scans: AtomicUsize,
     activated: AtomicUsize,
     state_reads: AtomicUsize,
     fail: AtomicBool,
@@ -92,7 +92,7 @@ struct Wireless(Arc<State>);
 impl Wireless {
     #[zbus(property)]
     fn last_scan(&self) -> i64 {
-        i64::from(self.0.scanned.load(Ordering::SeqCst))
+        self.0.scans.load(Ordering::SeqCst) as i64
     }
     #[zbus(property)]
     fn active_access_point(&self) -> OwnedObjectPath {
@@ -113,10 +113,12 @@ impl Wireless {
             .primary()
             .flags()
             .contains(zbus::message::Flags::AllowInteractiveAuth));
-        self.0.scanned.store(true, Ordering::SeqCst);
+        self.0.scans.fetch_add(1, Ordering::SeqCst);
     }
     fn get_all_access_points(&self) -> Vec<OwnedObjectPath> {
-        if self.0.visible.load(Ordering::SeqCst) && self.0.scanned.load(Ordering::SeqCst) {
+        // The first completion belongs to a background scan that began before
+        // the access point appeared.
+        if self.0.visible.load(Ordering::SeqCst) && self.0.scans.load(Ordering::SeqCst) > 1 {
             vec![path(AP)]
         } else {
             vec![]
@@ -208,15 +210,15 @@ fn native_bus_scans_before_join_and_waits_for_real_activation() {
         "absent network must not replace a working connection"
     );
     state.visible.store(true, Ordering::SeqCst);
-    state.scanned.store(false, Ordering::SeqCst);
+    state.scans.store(0, Ordering::SeqCst);
     adapter.connect(&credentials).unwrap();
-    assert!(state.scanned.load(Ordering::SeqCst));
+    assert_eq!(state.scans.load(Ordering::SeqCst), 2);
     assert!(
         state.state_reads.load(Ordering::SeqCst) >= 2,
         "request acceptance is not connection success"
     );
     state.fail.store(true, Ordering::SeqCst);
-    state.scanned.store(false, Ordering::SeqCst);
+    state.scans.store(0, Ordering::SeqCst);
     state.state_reads.store(0, Ordering::SeqCst);
     let error = adapter.connect(&credentials).unwrap_err();
     assert!(

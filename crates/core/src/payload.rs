@@ -100,13 +100,10 @@ pub fn build_payload(credentials: &WifiCredentials) -> String {
 /// Parse a `WIFI:` QR payload into credentials.
 pub fn parse_payload(payload: &str) -> Result<WifiCredentials> {
     let trimmed = payload.trim();
-    let body = if let Some(body) = trimmed.strip_prefix(PREFIX) {
-        body
-    } else if trimmed.len() >= PREFIX.len() && trimmed[..PREFIX.len()].eq_ignore_ascii_case(PREFIX)
-    {
-        &trimmed[PREFIX.len()..]
-    } else {
-        return Err(CoreError::Payload("not a WIFI: payload".into()));
+    // `split_at_checked` also rejects text whose fifth byte is inside a character.
+    let body = match trimmed.split_at_checked(PREFIX.len()) {
+        Some((prefix, body)) if prefix.eq_ignore_ascii_case(PREFIX) => body,
+        _ => return Err(CoreError::Payload("not a WIFI: payload".into())),
     };
 
     let mut ssid: Option<String> = None;
@@ -282,5 +279,39 @@ mod tests {
         let parsed = parse_payload("  \r\nWIFI:T:WPA;S:SpacedNet;P:pass;;\n\t").unwrap();
         assert_eq!(parsed.ssid, "SpacedNet");
         assert_eq!(parsed.password.as_deref(), Some("pass"));
+    }
+
+    #[test]
+    fn rejects_short_multibyte_text_without_panicking() {
+        // Any QR can be scanned. Byte 5 of these falls inside a character.
+        for text in ["카페", "WIF카", "📶📶", "WIFI", ""] {
+            assert!(parse_payload(text).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn parses_qr_codes_shared_by_phones() {
+        // Android shares WPA3 networks as `SAE`; iPhones use `WPA` for every
+        // WPA generation. Field order also differs from our own payloads.
+        for (payload, security, hidden) in [
+            (
+                "WIFI:S:Home;T:WPA;P:pass;H:false;;",
+                WifiSecurity::Wpa,
+                false,
+            ),
+            (
+                "WIFI:T:SAE;S:Home;P:pass;H:true;;",
+                WifiSecurity::Wpa3,
+                true,
+            ),
+            ("WIFI:S:Home;T:sae;P:pass;R:1;;", WifiSecurity::Wpa3, false),
+        ] {
+            let expected = creds("Home", security).with_password("pass").hidden(hidden);
+            assert_eq!(parse_payload(payload).unwrap(), expected, "{payload}");
+        }
+        assert_eq!(
+            parse_payload("WIFI:S:Guest;T:nopass;P:;H:false;;").unwrap(),
+            creds("Guest", WifiSecurity::Nopass)
+        );
     }
 }

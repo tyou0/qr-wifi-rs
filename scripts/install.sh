@@ -6,6 +6,7 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 prefix="${HOME:?}/.local"
 applications_dir="$HOME/Applications"
 prebuilt=""
+install_deps=false
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 while [[ $# -gt 0 ]]; do
@@ -18,10 +19,12 @@ while [[ $# -gt 0 ]]; do
         --prebuilt) prebuilt=$2 ;;
       esac
       shift 2 ;;
+    --install-deps) install_deps=true; shift ;;
     -h|--help)
       printf '%s\n' 'Usage: bash scripts/install.sh [--prefix DIR] [--applications-dir DIR] [--prebuilt DIR]' \
         'Build and install desktop + CLI + TUI on macOS or Linux.' \
         'From a combined release archive, run: bash install.sh (no Rust needed).' \
+        'Linux: --install-deps installs missing Arch/Ubuntu packages without prompting for confirmation.' \
         'Default: ~/.local/bin, ~/.local/share/applications (Linux), ~/Applications (macOS).'
       exit 0 ;;
     *) die "Unknown option: $1" ;;
@@ -40,6 +43,42 @@ case "$(uname -m)" in
 esac
 [[ "$prefix" == /* && "$applications_dir" == /* ]] || die 'Install paths must be absolute.'
 
+linux_dependencies() {
+  local -a packages missing=() manager flags elevate=()
+  local package
+  if command -v pacman >/dev/null; then
+    packages=(networkmanager webkit2gtk-4.1 gtk3 librsvg gst-plugins-good gst-plugin-pipewire)
+    if [[ -z "$prebuilt" ]]; then packages+=(base-devel pkgconf openssl); fi
+    manager=(pacman -S --needed)
+    flags=(--noconfirm)
+    for package in "${packages[@]}"; do
+      pacman -Q "$package" >/dev/null 2>&1 || missing+=("$package")
+    done
+  elif command -v apt-get >/dev/null && command -v dpkg-query >/dev/null; then
+    packages=(network-manager libwebkit2gtk-4.1-0 librsvg2-2 gstreamer1.0-plugins-good gstreamer1.0-pipewire)
+    if [[ -z "$prebuilt" ]]; then
+      packages+=(build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev librsvg2-dev)
+    fi
+    manager=(apt-get install)
+    flags=(-y)
+    for package in "${packages[@]}"; do
+      [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) == installed ]] || missing+=("$package")
+    done
+  else
+    printf '%s\n' 'Check Linux prerequisites manually: NetworkManager, WebKitGTK 4.1, GStreamer V4L2 and PipeWire plugins.' >&2
+    return
+  fi
+  [[ ${#missing[@]} -gt 0 ]] || return 0
+  if (( EUID != 0 )); then elevate=(sudo); fi
+  printf 'Missing Linux packages. Run: %s %s %s\n' "${elevate[*]}" "${manager[*]}" "${missing[*]}" >&2
+  if ! "$install_deps"; then
+    [[ -t 0 ]] || die 'Install the packages above or rerun with --install-deps.'
+    read -r -p 'Install these packages now? [y/N] ' answer
+    [[ "$answer" == [yY] ]] || die 'Installation cancelled.'
+  fi
+  "${elevate[@]}" "${manager[@]}" "${flags[@]}" "${missing[@]}"
+}
+
 if [[ -z "$prebuilt" && -f "$script_dir/platform.txt" ]]; then
   prebuilt=$script_dir
 fi
@@ -54,6 +93,7 @@ else
   [[ -f "$repo/Cargo.toml" ]] || die 'Run from a source checkout or an extracted combined release.'
   command -v cargo >/dev/null || die 'Install stable Rust from https://rustup.rs first.'
   if [[ "$os" == linux ]]; then
+    linux_dependencies
     command -v pkg-config >/dev/null && pkg-config --exists webkit2gtk-4.1 gtk+-3.0 openssl ||
       die 'Missing Linux build dependencies. See README: Ubuntu / Arch prerequisites.'
   fi
@@ -81,6 +121,7 @@ if [[ "$os" == macos ]]; then
   [[ -f "$app/Contents/Info.plist" && -x "$app/Contents/MacOS/qr-wifi-gui" ]] || die "Missing macOS app bundle: $app"
 else
   [[ -f "$icon" ]] || die "Missing desktop icon: $icon"
+  if [[ -n "$prebuilt" ]]; then linux_dependencies; fi
 fi
 
 mkdir -p "$prefix/bin"

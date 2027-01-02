@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # Pull requests are reviewed on Gitea, which only has Linux runners. Testing
+  # every mirrored branch here covers Windows and macOS before the merge.
   push:
-    branches: [main, master]
+    branches-ignore: ['dependabot/**']
   pull_request:
   workflow_dispatch:
 
@@ -42,7 +44,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev network-manager gstreamer1.0-plugins-good gstreamer1.0-pipewire
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -80,6 +82,31 @@ jobs:
 
       - name: Test native NetworkManager profiles and connection completion
         run: bash scripts/test-linux-nmcli.sh
+
+  linux-wifi-radio:
+    name: Linux QR share and connect (simulated radios)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install simulated radio and access point
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y network-manager hostapd dnsmasq-base qrencode iw
+
+      - name: Build CLI
+        run: cargo build --locked -p qr-wifi-cli
+
+      - name: Share and connect through QR codes
+        run: sudo QR_WIFI_DISPOSABLE_VM=1 bash scripts/test-linux-wifi-radio.sh target/debug/qr-wifi
 
   packaging:
     name: Packaging checks
