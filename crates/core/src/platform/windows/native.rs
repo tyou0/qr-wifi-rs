@@ -9,7 +9,7 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_STATE, HANDLE};
 use windows_sys::Win32::NetworkManagement::WiFi::*;
 
-use super::{parse_profile, profile_xml, ConnectionCompletion, WindowsProfile};
+use super::{join_security, parse_profile, profile_xml, ConnectionCompletion, WindowsProfile};
 use crate::error::{CoreError, Result};
 use crate::types::{sort_networks, WifiCredentials, WifiNetwork, WifiSecurity};
 
@@ -454,7 +454,17 @@ impl Session {
             return Err(CoreError::NetworkNotFound(credentials.ssid.clone()));
         };
         if install {
-            let xml = wide(&profile_xml(credentials, &name)?);
+            // An unreadable list keeps the QR's own security type.
+            let visible = self.networks().ok().and_then(|networks| {
+                let mut networks = networks.into_iter();
+                networks.find(|network| network.ssid == credentials.ssid)
+            });
+            let mut profile = credentials.clone();
+            profile.security = join_security(
+                credentials.security,
+                visible.map(|network| network.security),
+            );
+            let xml = wide(&profile_xml(&profile, &name)?);
             let mut reason = 0;
             // SAFETY: The profile XML is NUL-terminated and remains alive for
             // this call. Windows stores it directly, without a plaintext file.

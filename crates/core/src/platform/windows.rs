@@ -51,6 +51,15 @@ impl ConnectionCompletion {
     }
 }
 
+/// Phones label every WPA generation `WPA`, but a Windows profile names exactly
+/// one. Use SAE when the visible network needs it.
+fn join_security(requested: WifiSecurity, visible: Option<WifiSecurity>) -> WifiSecurity {
+    match (requested, visible) {
+        (WifiSecurity::Wpa, Some(WifiSecurity::Wpa3)) => WifiSecurity::Wpa3,
+        _ => requested,
+    }
+}
+
 fn xml_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -400,5 +409,33 @@ mod tests {
         assert!(parse_profile(&xml).unwrap().credentials().is_err());
         let error = parse_profile("<keyMaterial>secret-fixture").err().unwrap();
         assert!(!error.to_string().contains("secret-fixture"));
+    }
+
+    #[test]
+    fn phone_wpa_qr_joins_a_wpa3_only_network_with_sae() {
+        use WifiSecurity::{Nopass, Wep, Wpa, Wpa2, Wpa3};
+        // Phones label every WPA generation `WPA`; only that token is flexible.
+        assert_eq!(join_security(Wpa, Some(Wpa3)), Wpa3);
+        for visible in [None, Some(Wpa), Some(Wpa2), Some(Nopass)] {
+            assert_eq!(join_security(Wpa, visible), Wpa);
+        }
+        for requested in [Nopass, Wep, Wpa2, Wpa3] {
+            assert_eq!(join_security(requested, Some(Wpa3)), requested);
+        }
+    }
+
+    #[test]
+    fn profiles_use_the_authentication_windows_expects() {
+        for (security, authentication, encryption) in [
+            (WifiSecurity::Wpa, "WPA2PSK", "AES"),
+            (WifiSecurity::Wpa2, "WPA2PSK", "AES"),
+            (WifiSecurity::Wpa3, "WPA3SAE", "AES"),
+            (WifiSecurity::Wep, "open", "WEP"),
+        ] {
+            let credentials = WifiCredentials::new("Home", security).with_password("password");
+            let xml = profile_xml(&credentials, "Home").unwrap();
+            assert!(xml.contains(&format!("<authentication>{authentication}</")));
+            assert!(xml.contains(&format!("<encryption>{encryption}</")));
+        }
     }
 }

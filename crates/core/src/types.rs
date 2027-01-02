@@ -32,13 +32,13 @@ pub enum WifiSecurity {
 impl WifiSecurity {
     /// Parse a security token from a `WIFI:` payload or user input.
     ///
-    /// Matching is case-insensitive. Recognized tokens: `WPA`, `WPA2`, `WPA3`,
-    /// `WEP`, `nopass` (also `open`/`none`). Anything else falls back to
+    /// Matching is case-insensitive. Recognized tokens: `WPA`, `WPA2`, `WPA3`
+    /// (also `SAE`), `WEP`, `nopass` (also `open`/`none`). Anything else falls back to
     /// [`WifiSecurity::Wpa`].
     pub fn parse(value: &str) -> Self {
         match value.trim().to_ascii_uppercase().as_str() {
             "WPA2" => WifiSecurity::Wpa2,
-            "WPA3" => WifiSecurity::Wpa3,
+            "WPA3" | "SAE" => WifiSecurity::Wpa3, // Android shares WPA3 as "SAE"
             "WEP" => WifiSecurity::Wep,
             "NOPASS" | "OPEN" | "NONE" => WifiSecurity::Nopass,
             _ => WifiSecurity::Wpa, // "WPA" and unknowns

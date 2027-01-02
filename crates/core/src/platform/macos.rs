@@ -290,6 +290,62 @@ mod tests {
         }
     );
 
+    define_class!(
+        #[unsafe(super(CWNetwork))]
+        struct TestWpa3Network;
+
+        impl TestWpa3Network {
+            #[unsafe(method(supportsSecurity:))]
+            fn supports_security(&self, security: CWSecurity) -> bool {
+                security == CWSecurity::WPA3Personal
+            }
+        }
+    );
+
+    define_class!(
+        #[unsafe(super(CWNetwork))]
+        struct TestOpenNetwork;
+
+        impl TestOpenNetwork {
+            #[unsafe(method(supportsSecurity:))]
+            fn supports_security(&self, security: CWSecurity) -> bool {
+                security == CWSecurity::None
+            }
+        }
+    );
+
+    #[test]
+    fn phone_wpa_and_sae_qrs_accept_a_wpa3_only_network() {
+        let network: Retained<TestWpa3Network> =
+            unsafe { msg_send![TestWpa3Network::class(), new] };
+        for payload in [
+            "WIFI:S:fixture;T:WPA;P:fixture-password;;",
+            "WIFI:S:fixture;T:SAE;P:fixture-password;;",
+        ] {
+            let credentials = crate::parse_payload(payload).unwrap();
+            assert!(compatible(&network, credentials.security), "{payload}");
+        }
+        assert!(!compatible(&network, WifiSecurity::Wpa2));
+        assert!(!compatible(&network, WifiSecurity::Nopass));
+        assert_eq!(network_security(&network), Some(WifiSecurity::Wpa3));
+    }
+
+    #[test]
+    fn open_network_never_receives_a_secured_qr() {
+        let network: Retained<TestOpenNetwork> =
+            unsafe { msg_send![TestOpenNetwork::class(), new] };
+        assert!(compatible(&network, WifiSecurity::Nopass));
+        for security in [
+            WifiSecurity::Wep,
+            WifiSecurity::Wpa,
+            WifiSecurity::Wpa2,
+            WifiSecurity::Wpa3,
+        ] {
+            assert!(!compatible(&network, security));
+        }
+        assert_eq!(network_security(&network), Some(WifiSecurity::Nopass));
+    }
+
     // A physical WPA QR connection was confirmed on mchoi; this fixture uses no real credentials.
     #[test]
     fn wpa_qr_accepts_personal_wpa2_but_not_open_or_wep() {
