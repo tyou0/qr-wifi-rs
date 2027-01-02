@@ -2,8 +2,8 @@ class QrWifiRs < Formula
   desc "Share Wi-Fi credentials as QR codes and connect from Wi-Fi QR payloads"
   homepage "https://github.com/tyou0/qr-wifi-rs"
   license "MIT"
-  url "https://github.com/tyou0/qr-wifi-rs/archive/refs/tags/v0.2.7.tar.gz"
-  sha256 "f4a47be0ece8ebe9414d87e4d7cdfe05ef9212cd09e12f2639dc592f156abb82"
+  url "https://github.com/tyou0/qr-wifi-rs/archive/refs/tags/v0.2.8.tar.gz"
+  sha256 "22d1d41f14d246bdb037d8552191bdbc7a2d2c20a84a083f584f27b870c17b91"
   head "https://github.com/tyou0/qr-wifi-rs.git", branch: "main"
 
   depends_on :macos
