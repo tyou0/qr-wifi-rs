@@ -188,3 +188,92 @@ fn scan_connect(adapter: &dyn WifiAdapter, image: Option<&str>) -> Result<(), St
     println!("Connected to {}.", creds.ssid);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qr_wifi_core::{Result, WifiNetwork};
+    use std::sync::Mutex;
+
+    const PHONE_QR: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/tests/fixtures/styled-wifi-qr-android.jpg"
+    );
+
+    #[derive(Default)]
+    struct FakeAdapter {
+        calls: Mutex<Vec<String>>,
+        connected: Mutex<Vec<WifiCredentials>>,
+    }
+
+    impl WifiAdapter for FakeAdapter {
+        fn list_networks(&self) -> Result<Vec<WifiNetwork>> {
+            self.calls.lock().unwrap().push("list".into());
+            Ok(Vec::new())
+        }
+        fn current_ssid(&self) -> Result<String> {
+            Ok("Home".into())
+        }
+        fn credentials(&self, ssid: &str) -> Result<WifiCredentials> {
+            self.calls.lock().unwrap().push(format!("share:{ssid}"));
+            Ok(WifiCredentials::new(ssid, WifiSecurity::Wpa2).with_password("password"))
+        }
+        fn connect(&self, credentials: &WifiCredentials) -> Result<()> {
+            self.connected.lock().unwrap().push(credentials.clone());
+            Ok(())
+        }
+    }
+
+    fn run(adapter: &FakeAdapter, args: &[&str]) -> std::result::Result<(), String> {
+        let args = std::iter::once("qr-wifi").chain(args.iter().copied());
+        dispatch(&Cli::try_parse_from(args).unwrap(), adapter)
+    }
+
+    #[test]
+    fn scan_and_connect_flags_join_the_network_in_a_phone_qr() {
+        let adapter = FakeAdapter::default();
+        run(&adapter, &["--scan", "--image", PHONE_QR]).unwrap();
+        run(&adapter, &["--connect", "--image", PHONE_QR]).unwrap();
+
+        let expected = WifiCredentials::new("RHB Y", WifiSecurity::Wpa).with_password("plus43210");
+        assert_eq!(
+            *adapter.connected.lock().unwrap(),
+            vec![expected.clone(), expected]
+        );
+    }
+
+    #[test]
+    fn unreadable_images_never_reach_the_adapter() {
+        let adapter = FakeAdapter::default();
+        for args in [
+            &["--scan"][..],
+            &["--scan", "--image", "/does-not-exist.png"],
+            &[
+                "--scan",
+                "--image",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+            ],
+        ] {
+            assert!(run(&adapter, args).is_err(), "{args:?}");
+        }
+        assert!(adapter.connected.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn share_flags_pick_the_current_or_requested_network() {
+        let adapter = FakeAdapter::default();
+        run(&adapter, &["--list"]).unwrap();
+        run(&adapter, &["--share"]).unwrap();
+        run(&adapter, &["--ssid", "Cafe"]).unwrap();
+        run(
+            &adapter,
+            &["--custom", "--ssid", "Guest", "--security", "nopass"],
+        )
+        .unwrap();
+        assert!(run(&adapter, &["--custom"]).is_err());
+        assert_eq!(
+            *adapter.calls.lock().unwrap(),
+            vec!["list", "share:Home", "share:Cafe"]
+        );
+    }
+}
