@@ -261,4 +261,58 @@ mod tests {
 
         assert_eq!(decode_qr_base64(&png_base64).unwrap(), expected);
     }
+
+    #[test]
+    fn shared_qr_connects_another_device_with_identical_credentials() {
+        for security in [
+            WifiSecurity::Wpa,
+            WifiSecurity::Wpa2,
+            WifiSecurity::Wpa3,
+            WifiSecurity::Wep,
+            WifiSecurity::Nopass,
+        ] {
+            for ssid in ["Home", "  카페:Guest\\WiFi  ", r#"a;b,c:"d""#, "📶 Café"] {
+                for hidden in [false, true] {
+                    let mut expected = WifiCredentials::new(ssid, security).hidden(hidden);
+                    if security.requires_password() {
+                        expected.password = Some(r#" p;a\s:s,"비번" "#.into());
+                    }
+                    let share = share_custom(&expected).unwrap();
+
+                    let scanned = decode_qr_base64(&share.png_base64).unwrap();
+                    let other_device = FakeAdapter::new();
+                    connect_credentials(&other_device, &scanned).unwrap();
+                    connect_payload(&other_device, &share.payload).unwrap();
+
+                    assert_eq!(other_device.connected(), vec![expected.clone(), expected]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adapter_errors_reach_the_frontend() {
+        struct Offline;
+        impl WifiAdapter for Offline {
+            fn list_networks(&self) -> Result<Vec<WifiNetwork>> {
+                Err(crate::CoreError::NoActiveNetwork)
+            }
+            fn current_ssid(&self) -> Result<String> {
+                Err(crate::CoreError::NoActiveNetwork)
+            }
+            fn credentials(&self, ssid: &str) -> Result<WifiCredentials> {
+                Err(crate::CoreError::NetworkNotFound(ssid.into()))
+            }
+            fn connect(&self, credentials: &WifiCredentials) -> Result<()> {
+                Err(crate::CoreError::NetworkUnavailable(
+                    credentials.ssid.clone(),
+                ))
+            }
+        }
+
+        assert!(networks(&Offline).is_err());
+        assert!(share_current(&Offline).is_err());
+        assert!(share_ssid(&Offline, "Home").is_err());
+        assert!(connect_payload(&Offline, "WIFI:T:WPA;S:Home;P:pass;;").is_err());
+    }
 }

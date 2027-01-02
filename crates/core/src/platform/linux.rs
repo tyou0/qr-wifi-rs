@@ -439,12 +439,21 @@ impl Session {
         // A known compatible AP can be activated directly. If it is missing,
         // request a directed scan and wait for LastScan before declaring it
         // unavailable. This also avoids NM's repeated-scan rate limit.
-        if !points
-            .iter()
-            .any(|ap| ap.ssid == credentials.ssid && ap.supports(credentials.security))
-        {
-            self.scan(&devices, credentials)?;
-            points = self.access_points(&devices)?;
+        // The first completion can belong to a background scan that began
+        // before the access point appeared, so look twice.
+        for attempt in 0..2 {
+            if points
+                .iter()
+                .any(|ap| ap.ssid == credentials.ssid && ap.supports(credentials.security))
+            {
+                break;
+            }
+            match self.scan(&devices, credentials) {
+                Err(error) if attempt == 0 => return Err(error),
+                // Older NetworkManager versions rate-limit the second scan.
+                Err(_) => break,
+                Ok(()) => points = self.access_points(&devices)?,
+            }
         }
         let same: Vec<_> = points
             .iter()
@@ -698,5 +707,46 @@ mod tests {
                 .security,
             WifiSecurity::Wpa3
         );
+    }
+    #[test]
+    fn phone_wpa_qr_uses_psk_when_the_access_point_still_offers_it() {
+        let credentials =
+            WifiCredentials::new("Fixture", WifiSecurity::Wpa).with_password("fixture-password");
+        for ap in [
+            point(PSK, 0, true),
+            point(0, PSK, true),
+            point(0, PSK | SAE, true),
+        ] {
+            assert!(ap.supports(WifiSecurity::Wpa));
+            let settings = connection_settings(&credentials, Some(&ap)).unwrap();
+            assert_eq!(
+                text(&settings, "802-11-wireless-security", "key-mgmt"),
+                Some("wpa-psk")
+            );
+        }
+    }
+    #[test]
+    fn wpa3_profiles_require_protected_management_frames() {
+        let credentials =
+            WifiCredentials::new("Fixture", WifiSecurity::Wpa3).with_password("fixture-password");
+        let settings = connection_settings(&credentials, None).unwrap();
+        let security = &settings["802-11-wireless-security"];
+        assert_eq!(
+            text(&settings, "802-11-wireless-security", "key-mgmt"),
+            Some("sae")
+        );
+        assert_eq!(i32::try_from(&security["pmf"]).unwrap(), 3);
+    }
+    #[test]
+    fn profiles_reject_missing_passwords_and_invalid_ssids() {
+        for security in [WifiSecurity::Wep, WifiSecurity::Wpa, WifiSecurity::Wpa3] {
+            let credentials = WifiCredentials::new("Fixture", security);
+            assert!(connection_settings(&credentials, None).is_err());
+            assert!(connection_settings(&credentials.with_password(""), None).is_err());
+        }
+        for ssid in [String::new(), "가".repeat(11)] {
+            let credentials = WifiCredentials::new(ssid, WifiSecurity::Nopass);
+            assert!(connection_settings(&credentials, None).is_err());
+        }
     }
 }
