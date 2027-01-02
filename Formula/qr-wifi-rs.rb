@@ -2,8 +2,8 @@ class QrWifiRs < Formula
   desc "Share Wi-Fi credentials as QR codes and connect from Wi-Fi QR payloads"
   homepage "https://github.com/tyou0/qr-wifi-rs"
   license "MIT"
-  url "https://github.com/tyou0/qr-wifi-rs/archive/refs/tags/v0.2.4.tar.gz"
-  sha256 "e2cd537908f98b118903f49976cb2aadfa4012652ceb8d901995681415aba009"
+  url "https://github.com/tyou0/qr-wifi-rs/archive/refs/tags/v0.2.7.tar.gz"
+  sha256 "f4a47be0ece8ebe9414d87e4d7cdfe05ef9212cd09e12f2639dc592f156abb82"
   head "https://github.com/tyou0/qr-wifi-rs.git", branch: "main"
 
   depends_on :macos
@@ -34,10 +34,21 @@ class QrWifiRs < Formula
         <key>CFBundleName</key><string>QR Wi-Fi RS</string>
         <key>CFBundlePackageType</key><string>APPL</string>
         <key>CFBundleShortVersionString</key><string>#{version}</string>
-        <key>NSCameraUsageDescription</key><string>QR Wi-Fi RS uses the camera to scan Wi-Fi QR codes.</string>
+        <key>NSCameraUsageDescription</key>
+        <string>QR Wi-Fi RS uses the camera to scan Wi-Fi QR codes and connect to networks.</string>
+        <key>NSLocationWhenInUseUsageDescription</key>
+        <string>macOS requires Location Services permission to identify nearby and connected Wi-Fi networks. QR Wi-Fi RS does not collect your location.</string>
+        <key>NSLocationUsageDescription</key>
+        <string>QR Wi-Fi RS needs permission to identify Wi-Fi networks for connecting and sharing.</string>
+        <key>NSAppTransportSecurity</key>
+        <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+        </dict>
       </dict>
       </plist>
     PLIST
+    system "/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", "src-tauri/entitlements.plist", app_bundle
     bin.write_exec_script app_bundle/"Contents/MacOS/qr-wifi-gui"
   end
 
