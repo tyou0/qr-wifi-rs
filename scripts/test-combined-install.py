@@ -135,7 +135,7 @@ exit "${FAIL_INSTALL:-0}"
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.destination.exists())
 
-    @unittest.skipUnless(shutil.which("bash"), "packaging requires Bash")
+    @unittest.skipUnless(WINDOWS or shutil.which("bash"), "packaging requires Bash")
     def test_package_contains_all_current_programs(self):
         # Package a complete fixture without compiling or touching real installs.
         scripts = self.payload / "scripts"
@@ -148,8 +148,15 @@ exit "${FAIL_INSTALL:-0}"
         for name in ("README.md", "LICENSE"):
             shutil.copy(ROOT / name, self.payload / name)
         target = "windows-x86_64" if WINDOWS else "linux-x86_64"
+        shell = "bash"
+        if WINDOWS:
+            # System32/bash.exe launches WSL, which has no distro on hosted runners.
+            git = shutil.which("git")
+            self.assertIsNotNone(git, "Packaging requires Git for Windows")
+            shell = Path(git).resolve().parents[1] / "bin" / "bash.exe"
+            self.assertTrue(shell.is_file(), f"Git Bash missing at {shell}")
         result = subprocess.run(
-            ["bash", (scripts / "package-suite.sh").as_posix(), "1.2.3", target, "bin"],
+            [shell, "scripts/package-suite.sh", "1.2.3", target, "bin"],
             capture_output=True, text=True, cwd=self.payload,
             env={**os.environ, "COPYFILE_DISABLE": "1"},
         )
