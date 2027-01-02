@@ -102,7 +102,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xvfb desktop-file-utils
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev network-manager gstreamer1.0-plugins-good gstreamer1.0-pipewire patchelf rpm xvfb desktop-file-utils
           sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64
 
       - name: Build terminal tools for combined installer
@@ -214,8 +214,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - name: Install Arch runtime and validation tools
-        run: pacman -Syu --noconfirm --needed nodejs python webkit2gtk-4.1 openssl gtk3 libappindicator-gtk3 librsvg networkmanager gst-plugins-good gst-plugin-pipewire xorg-server-xvfb xorg-xauth dbus desktop-file-utils
+      - name: Install Arch validation tools
+        run: pacman -Syu --noconfirm --needed nodejs python xorg-server-xvfb xorg-xauth dbus desktop-file-utils
 
       - name: Download Linux packages
         uses: actions/download-artifact@v8
@@ -230,7 +230,10 @@ jobs:
           mkdir extracted
           tar -xzf dist/qr-wifi-rs-*-linux-x86_64.tar.gz -C extracted
           suite=(extracted/*)
-          bash "${suite[0]}/install.sh"
+          bash "${suite[0]}/install.sh" --install-deps
+          pacman -Q networkmanager webkit2gtk-4.1 gst-plugins-good gst-plugin-pipewire
+          gst-inspect-1.0 video4linux2 >/dev/null
+          gst-inspect-1.0 pipewire >/dev/null
           "$HOME/.local/bin/qr-wifi" --help
           desktop-file-validate "$HOME/.local/share/applications/com.thetomyou.qrwifirs.desktop"
           xvfb-run -a bash -c '"$HOME/.local/bin/qr-wifi-gui" & app=$!; sleep 5; kill -0 "$app"; result=$?; kill "$app" 2>/dev/null || true; exit "$result"'
